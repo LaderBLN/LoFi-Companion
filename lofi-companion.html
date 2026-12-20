@@ -8,9 +8,9 @@
 <link href="https://fonts.googleapis.com/css2?family=Silkscreen&display=swap" rel="stylesheet">
 <style>
 :root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
---bg:#1B1B1D;--text:#E6E6E6;--btn-bg:transparent;--btn-border:#C8C8CC;--btn-text:#E6E6E6;--export:#E8532F;--handle:#B5C4D8;--track:#3A3A3C;
+--bg:#1B1B1D;--text:#E6E6E6;--btn-bg:transparent;--btn-border:#C8C8CC;--btn-text:#E6E6E6;--export:#E8532F;--export-text:#FFFFFF;--danger:#E8532F;--handle:#B5C4D8;--track:#3A3A3C;
 --r1:#8FB5A5;--r2:#A878F0;--r3:#7FB2E5;--r4:#EFE6B8;--r5:#E58FB8;--seg-on:#E6E6E6;--seg-on-text:#1B1B1D}
-:root[data-theme="retro"]{--bg:#D6CBB9;--text:#3A3A3A;--btn-bg:#B9BCC6;--btn-border:#B9BCC6;--btn-text:#3A3A3A;--export:#C42B2B;--handle:#DCE0FF;--track:#B9BCC6;
+:root[data-theme="retro"]{--bg:#D6CBB9;--text:#3A3A3A;--btn-bg:#B9BCC6;--btn-border:#B9BCC6;--btn-text:#3A3A3A;--export:#C42B2B;--export-text:#FFFFFF;--danger:#C42B2B;--handle:#DCE0FF;--track:#B9BCC6;
 --r1:#8FD1B0;--r2:#D9A8F5;--r3:#A9B8F0;--r4:#EFE6B8;--r5:#F0A9C9;--seg-on:#3A3A3A;--seg-on-text:#D6CBB9}
 html{scroll-padding-top:env(safe-area-inset-top,0px)}
 *,*::before,*::after{box-sizing:inherit}
@@ -35,6 +35,12 @@ canvas{display:block;width:100%;height:120px;touch-action:none}
 .zr button:focus-visible{outline:3px solid #E6E81C;outline-offset:2px}
 .zr span{margin-left:auto;font:11px Silkscreen,ui-monospace,monospace;color:#8A8A1A}
 #cv2{height:56px;touch-action:auto}
+.gaprow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px;font:12px ui-monospace,Menlo,monospace}
+.gaprow .seg button{min-width:44px;min-height:34px;font-size:12px}
+.rb[aria-pressed="true"]{background:var(--seg-on);color:var(--seg-on-text)}
+.rb.lock{border-style:solid}
+.rb .x[aria-disabled="true"]{opacity:.3}
+[hidden]{display:none!important}
 .regs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
 .rb{flex:1 1 110px;font:inherit;font-size:14px;min-height:44px;border-radius:8px;background:var(--btn-bg);border:1.5px solid var(--btn-border);border-bottom-width:4px;color:var(--btn-text);display:flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;padding:0 8px}
 .rb .x{padding:6px;margin:-6px -4px -6px 0;opacity:.7}
@@ -47,7 +53,7 @@ canvas{display:block;width:100%;height:120px;touch-action:none}
 .seg{display:flex;border-radius:8px;border:1.5px solid var(--btn-border);overflow:hidden;flex:none}
 .seg button{font:13px ui-monospace,Menlo,monospace;min-width:52px;border:0;background:transparent;color:var(--btn-text);cursor:pointer}
 .seg button[aria-pressed="true"]{background:var(--seg-on);color:var(--seg-on-text)}
-.exp{flex:1;min-height:52px;border:0;border-radius:8px;background:var(--export);color:#fff;font:600 16px inherit;font-family:inherit;cursor:pointer}
+.exp{flex:1;min-height:52px;border:0;border-radius:8px;background:var(--export);color:var(--export-text);font:600 16px inherit;font-family:inherit;cursor:pointer}
 .exp:disabled{opacity:.45;cursor:default}
 .status{min-height:2.8em;margin:12px 0 0;font-size:13px}
 @media (prefers-reduced-motion:no-preference){.fill{transition:width .2s}}
@@ -88,6 +94,7 @@ canvas{display:block;width:100%;height:120px;touch-action:none}
     <div class="track"><div class="fill" id="bar"></div></div>
   </div>
 
+  <div class="gaprow"><span>GAP · MS</span><div class="seg" role="group" aria-label="Gap between regions in milliseconds"><button type="button" data-gap="0" aria-pressed="false">0</button><button type="button" data-gap="100" aria-pressed="false">100</button><button type="button" data-gap="250" aria-pressed="true">250</button><button type="button" data-gap="500" aria-pressed="false">500</button></div></div>
   <div class="bar2">
     <div class="seg" role="group" aria-label="Export quality">
       <button type="button" id="q24" aria-pressed="true">24k</button>
@@ -95,18 +102,21 @@ canvas{display:block;width:100%;height:120px;touch-action:none}
     </div>
     <button class="exp" id="exp" type="button">Export</button>
   </div>
+  <button class="btn" id="undo" type="button" hidden style="width:100%;margin-top:10px"></button>
   <p class="status" id="status" role="status"></p>
 </main>
 
 <script>
 const $=id=>document.getElementById(id);
 const LIMIT=40,MAXR=5;
-const st={mono:null,buf:null,sr:44100,dur:0,name:'',peaks:null,regions:[{s:.1,e:.4}],q:24,playing:[],drag:null,v0:0,v1:1,norm:1,ptr:new Map(),gesture:null,play:null,raf:0};
+const st={mono:null,buf:null,sr:44100,dur:0,name:'',peaks:null,regions:[{s:.1,e:.4}],q:24,playing:[],drag:null,v0:0,v1:1,norm:1,ptr:new Map(),gesture:null,play:null,raf:0,gap:250,sel:0,undo:null,lock:true};
 let ctx=null,busy=false;
 const dlp=(window.claude&&claude.use)?claude.use('downloads').catch(()=>null):Promise.resolve(null);
 const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
 const fmt=v=>v.toFixed(1);
+const ICON_LOCK='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+const ICON_OPEN='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.6-1.7"/></svg>';
 const say=m=>{$('status').textContent=m};
 function ac(){if(!ctx){const C=window.AudioContext||window.webkitAudioContext;ctx=new C()}if(ctx.state==='suspended')ctx.resume();return ctx}
 
@@ -170,11 +180,12 @@ function drawRes(){
   g.fillStyle='#0A0A0A';g.fillRect(0,0,w,h);
   g.strokeStyle='#8A8A1A';g.lineWidth=d*.5;g.beginPath();g.moveTo(0,h/2);g.lineTo(w,h/2);g.stroke();
   if(!st.mono)return;
-  const N=st.mono.length,tot=st.regions.reduce((a,q)=>a+(q.e-q.s),0);
+  const N=st.mono.length,tot=st.regions.reduce((a,q)=>a+(q.e-q.s)*st.dur,0)+st.gap/1000*(st.regions.length-1);
   if(tot<=0)return;
   let x0=0;
   st.regions.forEach((q,i)=>{
-    const rw=(q.e-q.s)/tot*w,cols=Math.max(4,Math.floor(rw/(2*d))),col=css('--r'+(i+1));
+    if(i>0)x0+=st.gap/1000/tot*w;
+    const rw=(q.e-q.s)*st.dur/tot*w,cols=Math.max(4,Math.floor(rw/(2*d))),col=css('--r'+(i+1));
     g.fillStyle=col;g.globalAlpha=.25;g.fillRect(x0,0,rw,h);g.globalAlpha=1;
     g.fillRect(x0,0,rw,3*d);
     g.strokeStyle='#E6E81C';g.lineWidth=Math.max(1,rw/cols*.7);g.beginPath();
@@ -191,7 +202,7 @@ function drawRes(){
 }
 function info(){
   let tot=0;const pts=[];
-  st.regions.forEach((q,i)=>{if(i>0)pts.push(fmt(tot));tot+=(q.e-q.s)*st.dur});
+  st.regions.forEach((q,i)=>{if(i>0){tot+=st.gap/1000;pts.push(fmt(tot))}tot+=(q.e-q.s)*st.dur});
   const over=tot>LIMIT;
   $('i-total').textContent=!st.mono?'No file open yet':over?('Too long: '+fmt(tot)+' s, max. '+LIMIT+' s'):('Total '+fmt(tot)+' s of '+LIMIT+' s');
   $('i-slices').textContent=st.regions.length>1?('Slice points at '+pts.join(' · ')+' s'):'One region, no slice points';
@@ -206,10 +217,11 @@ function info(){
 function render(){
   let b='';
   st.regions.forEach((q,i)=>{
-    b+='<button type="button" class="rb" data-play="'+i+'" aria-label="Play region '+(i+1)+'" style="border-bottom-color:var(--r'+(i+1)+')">▶ '+(i+1)
-      +(i>0?'<span class="x" data-remove="'+i+'" role="button" aria-label="Remove region '+(i+1)+'">×</span>':'')+'</button>';
+    b+='<button type="button" class="rb" data-play="'+i+'" aria-label="Play region '+(i+1)+'" style="border-bottom-color:var(--r'+(i+1)+')">▶ '+(i+1)+(i>0?'<span class="x" data-remove="'+i+'" role="button" aria-label="Remove region '+(i+1)+'"'+(st.lock?' aria-disabled="true"':'')+'>×</span>':'')+'</button>';
+      
   });
   if(st.regions.length>1)b+='<button type="button" class="rb" data-play="all">▶ Result</button>';
+  if(st.regions.length>1)b+='<button type="button" class="rb add lock" data-lock="1" aria-pressed="'+st.lock+'" aria-label="'+(st.lock?'Unlock':'Lock')+' removing regions" style="flex:0 0 48px">'+(st.lock?ICON_LOCK:ICON_OPEN)+'</button>';
   if(st.regions.length<MAXR)b+='<button type="button" class="rb add" data-add="1" aria-label="Add region">+</button>';
   $('regs').innerHTML=b;
   info();draw();
@@ -223,12 +235,12 @@ function stopAll(){
 function play(list){
   if(!st.buf)return;
   stopAll();const a=ac();let t=a.currentTime+.02;
-  const segs=[],rt=st.regions.reduce((s,q)=>s+(q.e-q.s)*st.dur,0);
+  const gp=st.gap/1000,segs=[],rt=st.regions.reduce((s,q)=>s+(q.e-q.s)*st.dur,0)+gp*(st.regions.length-1);
   list.forEach(q=>{
     const s=a.createBufferSource(),len=(q.e-q.s)*st.dur;
-    const rb=st.regions.slice(0,st.regions.indexOf(q)).reduce((x,z)=>x+(z.e-z.s)*st.dur,0);
+    const ix=st.regions.indexOf(q),rb=st.regions.slice(0,ix).reduce((x,z)=>x+(z.e-z.s)*st.dur,0)+gp*ix;
     s.buffer=st.buf;s.connect(a.destination);s.start(t,q.s*st.dur,len);
-    st.playing.push(s);segs.push({t,len,q,rb});t+=len;
+    st.playing.push(s);segs.push({t,len,q,rb});t+=len+(list.length>1?gp:0);
   });
   st.play={f:null,res:null,end:t};
   const tick=()=>{
@@ -247,15 +259,26 @@ function play(list){
 }
 
 $('regs').addEventListener('click',e=>{
+  const lk=e.target.closest('[data-lock]');
+  if(lk){st.lock=!st.lock;lsSet('lc-lock',st.lock?'1':'0');say(st.lock?'Removing regions is locked.':'Removing regions is unlocked.');render();return}
   const rm=e.target.closest('[data-remove]');
-  if(rm){e.stopPropagation();stopAll();st.regions.splice(+rm.dataset.remove,1);render();return}
+  if(rm){
+    e.stopPropagation();
+    if(st.lock){say('Removing is locked. Tap the lock to unlock.');return}
+    const i=+rm.dataset.remove;
+    stopAll();
+    st.undo={regions:st.regions.map(q=>({s:q.s,e:q.e})),sel:0};
+    st.regions.splice(i,1);
+    $('undo').hidden=false;$('undo').textContent='Undo: bring back region '+(i+1);
+    say('Region '+(i+1)+' removed.');render();return;
+  }
   if(e.target.closest('[data-add]')){
     if(!st.mono){say('Open a file first.');return}
     const last=Math.max(...st.regions.map(q=>q.e)),w=Math.min(.15,4/st.dur);
     let s=last+.03;
     if(s+.02>1){s=Math.max(0,Math.min(...st.regions.map(q=>q.s))-w-.03)}
     if(s<0||s+.02>1){say('No room for another region.');return}
-    st.regions.push({s,e:Math.min(1,s+w)});render();return;
+    st.regions.push({s,e:Math.min(1,s+w)});st.sel=st.regions.length-1;st.undo=null;$('undo').hidden=true;render();return;
   }
   const p=e.target.closest('[data-play]');
   if(p){const v=p.dataset.play;play(v==='all'?st.regions:[st.regions[+v]])}
@@ -319,7 +342,7 @@ cv.addEventListener('wheel',e=>{
 
 $('file').addEventListener('change',async e=>{
   const f=e.target.files[0];if(!f)return;
-  say('Loading '+f.name+' …');
+  say('Loading '+f.name+(f.size>150e6?' (large file, this can take a while)':'')+' …');
   try{
     const a=ac(),d=await a.decodeAudioData(await f.arrayBuffer());
     const n=d.length,ch=d.numberOfChannels,m=new Float32Array(n);
@@ -333,7 +356,7 @@ $('file').addEventListener('change',async e=>{
     if(mx>0)for(let i=0;i<W;i++)p[i]/=mx;
     stopAll();
     Object.assign(st,{mono:m,buf:d,sr:d.sampleRate,dur:d.duration,name:f.name,peaks:p,norm:mx||1,v0:0,v1:1});
-    const s0=.1;st.regions=[{s:s0,e:Math.min(1,s0+8/st.dur)}];
+    const s0=.1;st.regions=[{s:s0,e:Math.min(1,s0+8/st.dur)}];st.sel=0;st.undo=null;$('undo').hidden=true;
     $('fname').textContent=f.name;
     const mi=Math.floor(st.dur/60),se=Math.round(st.dur%60);
     $('fmeta').textContent=String(mi).padStart(2,'0')+':'+String(se).padStart(2,'0')+' · '+fmt(st.sr/1000)+' kHz';
@@ -372,8 +395,15 @@ async function doExport(){
   try{
     const N=st.mono.length;
     const parts=st.regions.map(q=>st.mono.subarray(Math.floor(q.s*N),Math.ceil(q.e*N)));
-    const tot=parts.reduce((a,p)=>a+p.length,0),j=new Float32Array(tot);let o=0;
-    parts.forEach(p=>{j.set(p,o);o+=p.length});
+    const gs=Math.round(st.gap/1000*st.sr),fl=Math.floor(.004*st.sr);
+    const tot=parts.reduce((a,p)=>a+p.length,0)+gs*(parts.length-1),j=new Float32Array(tot);let o=0;
+    parts.forEach((p,i)=>{
+      if(i>0)o+=gs;
+      j.set(p,o);
+      const f=Math.min(fl,p.length>>1);
+      for(let k=0;k<f;k++){const m=k/f;j[o+k]*=m;j[o+p.length-1-k]*=m}
+      o+=p.length;
+    });
     const b=ac().createBuffer(1,tot,st.sr);b.copyToChannel(j,0);
     const tr=st.q*1000,OC=window.OfflineAudioContext||window.webkitOfflineAudioContext;
     const off=new OC(1,Math.max(1,Math.ceil(tot*tr/st.sr)),tr),s=off.createBufferSource();
@@ -402,11 +432,24 @@ $('q24').addEventListener('click',()=>setQ(24));
 $('q12').addEventListener('click',()=>setQ(12));
 $('bt-dark').addEventListener('click',()=>setTheme('dark'));
 $('bt-retro').addEventListener('click',()=>setTheme('retro'));
+function setGap(v){
+  st.gap=v;lsSet('lc-gap',String(v));
+  document.querySelectorAll('[data-gap]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.gap===v)));
+  info();drawRes();
+}
+document.querySelectorAll('[data-gap]').forEach(b=>b.addEventListener('click',()=>setGap(+b.dataset.gap)));
+$('undo').addEventListener('click',()=>{
+  if(!st.undo)return;
+  stopAll();st.regions=st.undo.regions;st.sel=st.undo.sel;st.undo=null;$('undo').hidden=true;
+  say('Region restored.');render();
+});
 window.addEventListener('resize',draw);
 
 const savedT=lsGet('lc-theme');
 setTheme(savedT==='dark'||savedT==='retro'?savedT:(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches?'retro':'dark'));
+st.lock=lsGet('lc-lock')!=='0';
 setQ(lsGet('lc-q')==='12'?12:24);
+const gv=lsGet('lc-gap');setGap(gv!==null&&[0,100,250,500].includes(+gv)?+gv:250);
 render();
 </script>
 </body>
