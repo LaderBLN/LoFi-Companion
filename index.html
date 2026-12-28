@@ -54,8 +54,11 @@ canvas{display:block;width:100%;height:120px;touch-action:none}
 #cv2{height:56px;touch-action:auto}
 .gaprow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px;font:12px ui-monospace,Menlo,monospace}
 .gaprow .seg button{min-width:44px;min-height:34px;font-size:12px}
+.gaprow{flex-wrap:wrap}
+.bpmin{width:70px;min-height:34px;border-radius:8px;border:1.5px solid var(--btn-border);background:transparent;color:var(--btn-text);font:16px ui-monospace,Menlo,monospace;text-align:center}
+.bpmin:focus-visible{outline:3px solid var(--handle);outline-offset:2px}
 .rb[aria-pressed="true"]{background:var(--seg-on);color:var(--seg-on-text)}
-.rb.lock{border-style:solid}
+.rb.lock,.rb.loop{border-style:solid}
 .player{margin:0 0 12px;border:1.5px solid var(--btn-border);border-radius:10px;background:var(--btn-bg);overflow:hidden}
 .pbar{display:flex;align-items:center;padding:2px 4px}
 .pbtn{flex:none;width:38px;height:38px;border:0;background:transparent;color:var(--btn-text);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;border-radius:8px}
@@ -128,6 +131,7 @@ canvas{display:block;width:100%;height:120px;touch-action:none}
   </div>
 
   <div class="regs" id="regs"></div>
+  <div class="gaprow" id="grid-row"><span id="g-label">▶ 1 · bars</span><div class="seg" role="group" aria-label="Bars in selected region"><button type="button" data-bars="0" aria-pressed="true">–</button><button type="button" data-bars="1" aria-pressed="false">1</button><button type="button" data-bars="2" aria-pressed="false">2</button><button type="button" data-bars="4" aria-pressed="false">4</button><button type="button" data-bars="8" aria-pressed="false">8</button></div></div>
 
   <div class="info">
     <div id="i-total"></div>
@@ -135,6 +139,7 @@ canvas{display:block;width:100%;height:120px;touch-action:none}
     <div class="track"><div class="fill" id="bar"></div></div>
   </div>
 
+  <div class="gaprow" id="bpm-row"><span>EXPORT BPM</span><input class="bpmin" id="bpm" type="text" inputmode="decimal" placeholder="off" aria-label="Target BPM"><div class="seg" role="group" aria-label="Tempo mode"><button type="button" data-mode="speed" aria-pressed="true">Speed</button><button type="button" data-mode="keep" aria-pressed="false">Keep pitch</button></div></div>
   <div class="gaprow"><span>GAP · MS</span><div class="seg" role="group" aria-label="Gap between regions in milliseconds"><button type="button" data-gap="0" aria-pressed="false">0</button><button type="button" data-gap="100" aria-pressed="false">100</button><button type="button" data-gap="250" aria-pressed="true">250</button><button type="button" data-gap="500" aria-pressed="false">500</button></div></div>
   <div class="bar2">
     <div class="seg" role="group" aria-label="Export quality">
@@ -151,12 +156,13 @@ canvas{display:block;width:100%;height:120px;touch-action:none}
 <script>
 const $=id=>document.getElementById(id);
 const LIMIT=40,MAXR=5;
-const st={mono:null,buf:null,sr:44100,dur:0,name:'',peaks:null,regions:[{s:.1,e:.4}],q:24,playing:[],drag:null,v0:0,v1:1,norm:1,ptr:new Map(),gesture:null,play:null,raf:0,gap:250,sel:0,undo:null,lock:true};
+const st={mono:null,buf:null,sr:44100,dur:0,name:'',peaks:null,regions:[{s:.1,e:.4}],q:24,playing:[],drag:null,v0:0,v1:1,norm:1,ptr:new Map(),gesture:null,play:null,raf:0,gap:250,sel:0,undo:null,lock:true,loop:false,bpm:0,mode:'speed',cache:{}};
 let ctx=null,busy=false;
 let pending=null;
 const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
 const fmt=v=>v.toFixed(1);
+const ICON_LOOP='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg>';
 const ICON_LOCK='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
 const ICON_OPEN='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.6-1.7"/></svg>';
 const say=m=>{$('status').textContent=m};
@@ -203,6 +209,11 @@ function draw(){
     const col=css('--r'+(i+1)),x1=X(q.s),x2=X(q.e);
     g.globalAlpha=.35;g.fillStyle=col;g.fillRect(x1,0,x2-x1,h);g.globalAlpha=1;
     g.fillRect(x1-2*d,0,4*d,h);g.fillRect(x2-2*d,0,4*d,h);
+    if(q.bars>0){
+      const bt=q.bars*4;g.fillStyle='#fff';
+      for(let k=1;k<bt;k++){const gx=x1+(x2-x1)*k/bt,bar=k%4===0;g.globalAlpha=bar?.8:.3;g.fillRect(gx-(bar?d:d/2),0,bar?2*d:d,h)}
+      g.globalAlpha=1;
+    }
     g.fillStyle=css('--handle');
     [x1,x2].forEach(x=>{g.beginPath();g.arc(x,h/2,7*d,0,6.283);g.fill()});
   });
@@ -222,12 +233,12 @@ function drawRes(){
   g.fillStyle='#0A0A0A';g.fillRect(0,0,w,h);
   g.strokeStyle='#8A8A1A';g.lineWidth=d*.5;g.beginPath();g.moveTo(0,h/2);g.lineTo(w,h/2);g.stroke();
   if(!st.mono)return;
-  const N=st.mono.length,tot=st.regions.reduce((a,q)=>a+(q.e-q.s)*st.dur,0)+st.gap/1000*(st.regions.length-1);
+  const N=st.mono.length,tot=st.regions.reduce((a,q)=>a+plen(q),0)+st.gap/1000*(st.regions.length-1);
   if(tot<=0)return;
   let x0=0;
   st.regions.forEach((q,i)=>{
     if(i>0)x0+=st.gap/1000/tot*w;
-    const rw=(q.e-q.s)*st.dur/tot*w,cols=Math.max(4,Math.floor(rw/(2*d))),col=css('--r'+(i+1));
+    const rw=plen(q)/tot*w,cols=Math.max(4,Math.floor(rw/(2*d))),col=css('--r'+(i+1));
     g.fillStyle=col;g.globalAlpha=.25;g.fillRect(x0,0,rw,h);g.globalAlpha=1;
     g.fillRect(x0,0,rw,3*d);
     g.strokeStyle='#E6E81C';g.lineWidth=Math.max(1,rw/cols*.7);g.beginPath();
@@ -242,14 +253,20 @@ function drawRes(){
   });
   if(st.play&&st.play.res!=null){g.fillStyle='#fff';g.fillRect(st.play.res*w-d,0,2*d,h)}
 }
+function gridUI(){
+  const q=st.regions[Math.min(st.sel,st.regions.length-1)];if(!q)return;
+  const len=(q.e-q.s)*st.dur,bpm=q.bars>0&&len>0?q.bars*4*60/len:0;
+  $('g-label').textContent='▶ '+(Math.min(st.sel,st.regions.length-1)+1)+(bpm?' · '+bpm.toFixed(1)+' BPM'+(st.bpm>0?' → '+fmt(st.bpm):''):' · bars');
+  document.querySelectorAll('[data-bars]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.bars===(q.bars||0))));
+}
 function info(){
   let tot=0;const pts=[];
-  st.regions.forEach((q,i)=>{if(i>0){tot+=st.gap/1000;pts.push(fmt(tot))}tot+=(q.e-q.s)*st.dur});
+  st.regions.forEach((q,i)=>{if(i>0){tot+=st.gap/1000;pts.push(fmt(tot))}tot+=plen(q)});
   const over=tot>LIMIT;
   $('i-total').textContent=!st.mono?'No file open yet':over?('Too long: '+fmt(tot)+' s, max. '+LIMIT+' s'):('Total '+fmt(tot)+' s of '+LIMIT+' s');
   $('i-slices').textContent=st.regions.length>1?('Slice points at '+pts.join(' · ')+' s'):'One region, no slice points';
   $('bar').style.width=Math.min(100,tot/LIMIT*100)+'%';
-  $('rlen').textContent=fmt(tot)+' s';
+  $('rlen').textContent=fmt(tot)+' s';gridUI();
   $('hdr-count').textContent='REGIONS '+st.regions.length;
   $('hdr-q').textContent=st.q+' kHz · MONO';
   $('exp').disabled=!st.mono||over||busy;
@@ -259,10 +276,11 @@ function info(){
 function render(){
   let b='';
   st.regions.forEach((q,i)=>{
-    b+='<button type="button" class="rb" data-play="'+i+'" aria-label="Play region '+(i+1)+'" style="border-bottom-color:var(--r'+(i+1)+')">▶ '+(i+1)+(i>0?'<span class="x" data-remove="'+i+'" role="button" aria-label="Remove region '+(i+1)+'"'+(st.lock?' aria-disabled="true"':'')+'>×</span>':'')+'</button>';
+    b+='<button type="button" class="rb" data-play="'+i+'" aria-pressed="'+(i===st.sel)+'" aria-label="Play region '+(i+1)+'" style="border-bottom-color:var(--r'+(i+1)+')">▶ '+(i+1)+(i>0?'<span class="x" data-remove="'+i+'" role="button" aria-label="Remove region '+(i+1)+'"'+(st.lock?' aria-disabled="true"':'')+'>×</span>':'')+'</button>';
       
   });
   if(st.regions.length>1)b+='<button type="button" class="rb" data-play="all">▶ Result</button>';
+  if(st.regions.length>0)b+='<button type="button" class="rb add loop" data-loop="1" aria-pressed="'+st.loop+'" aria-label="Loop playback" style="flex:0 0 48px">'+ICON_LOOP+'</button>';
   if(st.regions.length>1)b+='<button type="button" class="rb add lock" data-lock="1" aria-pressed="'+st.lock+'" aria-label="'+(st.lock?'Unlock':'Lock')+' removing regions" style="flex:0 0 48px">'+(st.lock?ICON_LOCK:ICON_OPEN)+'</button>';
   if(st.regions.length<MAXR)b+='<button type="button" class="rb add" data-add="1" aria-label="Add region">+</button>';
   $('regs').innerHTML=b;
@@ -276,24 +294,48 @@ function stopAll(){
 }
 function play(list){
   if(!st.buf)return;
-  pPause();stopAll();const a=ac();let t=a.currentTime+.02;
-  const gp=st.gap/1000,segs=[],rt=st.regions.reduce((s,q)=>s+(q.e-q.s)*st.dur,0)+gp*(st.regions.length-1);
-  list.forEach(q=>{
-    const s=a.createBufferSource(),len=(q.e-q.s)*st.dur;
-    const ix=st.regions.indexOf(q),rb=st.regions.slice(0,ix).reduce((x,z)=>x+(z.e-z.s)*st.dur,0)+gp*ix;
-    s.buffer=st.buf;s.connect(a.destination);s.start(t,q.s*st.dur,len);
-    st.playing.push(s);segs.push({t,len,q,rb});t+=len+(list.length>1?gp:0);
-  });
-  st.play={f:null,res:null,end:t};
+  pPause();stopAll();
+  const a=ac(),t0=a.currentTime+.02,gp=st.gap/1000;
+  const fxq=q=>st.bpm>0&&q.bars>0;
+  const L=q=>fxq(q)?partOf(q).length/st.sr:(q.e-q.s)*st.dur;
+  const rbOf=q=>{const ix=st.regions.indexOf(q);return st.regions.slice(0,ix).reduce((x,z)=>x+L(z),0)+gp*ix};
+  const rt=st.regions.reduce((s,q)=>s+L(q),0)+gp*(st.regions.length-1);
+  const mk=q=>{const p=partOf(q),b=a.createBuffer(1,p.length,st.sr);b.copyToChannel(p,0);return b};
+  const segs=[];let t=t0;
+  if(st.loop&&list.length>1){
+    const j=joined(),b=a.createBuffer(1,j.length,st.sr);b.copyToChannel(j,0);
+    const s=a.createBufferSource();s.buffer=b;s.loop=true;s.connect(a.destination);s.start(t0);
+    st.playing.push(s);
+    list.forEach(q=>segs.push({lo:rbOf(q),len:L(q),q,rb:rbOf(q)}));
+    st.play={f:null,res:null,loop:true,t0,period:j.length/st.sr,segs};
+  }else if(st.loop){
+    const q=list[0],len=L(q),s=a.createBufferSource();
+    if(fxq(q)){s.buffer=mk(q);s.loop=true;s.connect(a.destination);s.start(t0)}
+    else{s.buffer=st.buf;s.loop=true;s.loopStart=q.s*st.dur;s.loopEnd=q.e*st.dur;s.connect(a.destination);s.start(t0,q.s*st.dur)}
+    st.playing.push(s);
+    segs.push({lo:0,len,q,rb:rbOf(q)});
+    st.play={f:null,res:null,loop:true,t0,period:len,segs};
+  }else{
+    list.forEach(q=>{
+      const s=a.createBufferSource(),len=L(q);
+      if(fxq(q)){s.buffer=mk(q);s.connect(a.destination);s.start(t)}
+      else{s.buffer=st.buf;s.connect(a.destination);s.start(t,q.s*st.dur,len)}
+      st.playing.push(s);segs.push({t,len,q,rb:rbOf(q)});t+=len+(list.length>1?gp:0);
+    });
+    st.play={f:null,res:null,end:t};
+  }
   const tick=()=>{
+    const P=st.play;if(!P)return;
     const now=a.currentTime;
-    if(!st.play||now>=st.play.end){stopAll();return}
-    const sg=segs.find(z=>now>=z.t&&now<z.t+z.len);
-    if(sg){
-      const el=now-sg.t;
-      st.play.f=(sg.q.s*st.dur+el)/st.dur;
-      st.play.res=(sg.rb+el)/rt;
-      draw();
+    if(P.loop){
+      if(now>=P.t0){
+        const el=(now-P.t0)%P.period,sg=P.segs.find(z=>el>=z.lo&&el<z.lo+z.len);
+        if(sg){const w=el-sg.lo;P.f=sg.q.s+w/sg.len*(sg.q.e-sg.q.s);P.res=(sg.rb+w)/rt;draw()}
+      }
+    }else{
+      if(now>=P.end){stopAll();return}
+      const sg=segs.find(z=>now>=z.t&&now<z.t+z.len);
+      if(sg){const w=now-sg.t;P.f=sg.q.s+w/sg.len*(sg.q.e-sg.q.s);P.res=(sg.rb+w)/rt;draw()}
     }
     st.raf=requestAnimationFrame(tick);
   };
@@ -301,6 +343,7 @@ function play(list){
 }
 
 $('regs').addEventListener('click',e=>{
+  if(e.target.closest('[data-loop]')){st.loop=!st.loop;if(!st.loop&&st.play&&st.play.loop)stopAll();render();return}
   const lk=e.target.closest('[data-lock]');
   if(lk){st.lock=!st.lock;lsSet('lc-lock',st.lock?'1':'0');say(st.lock?'Removing regions is locked.':'Removing regions is unlocked.');render();return}
   const rm=e.target.closest('[data-remove]');
@@ -309,7 +352,7 @@ $('regs').addEventListener('click',e=>{
     if(st.lock){say('Removing is locked. Tap the lock to unlock.');return}
     const i=+rm.dataset.remove;
     stopAll();
-    st.undo={regions:st.regions.map(q=>({s:q.s,e:q.e})),sel:0};
+    st.undo={regions:st.regions.map(q=>({s:q.s,e:q.e,bars:q.bars||0})),sel:0};
     st.regions.splice(i,1);
     $('undo').hidden=false;$('undo').textContent='Undo: bring back region '+(i+1);
     say('Region '+(i+1)+' removed.');render();return;
@@ -323,7 +366,13 @@ $('regs').addEventListener('click',e=>{
     st.regions.push({s,e:Math.min(1,s+w)});st.sel=st.regions.length-1;st.undo=null;$('undo').hidden=true;render();return;
   }
   const p=e.target.closest('[data-play]');
-  if(p){const v=p.dataset.play;play(v==='all'?st.regions:[st.regions[+v]])}
+  if(p){
+    const v=p.dataset.play;
+    if(st.play&&st.play.k===v){stopAll();return}
+    if(v!=='all'&&st.sel!==+v){st.sel=+v;render()}
+    play(v==='all'?st.regions:[st.regions[+v]]);
+    if(st.play)st.play.k=v;
+  }
 });
 
 const cv=$('cv');
@@ -397,7 +446,7 @@ $('file').addEventListener('change',async e=>{
     }
     if(mx>0)for(let i=0;i<W;i++)p[i]/=mx;
     stopAll();pending=null;$('save').hidden=true;
-    Object.assign(st,{mono:m,buf:d,sr:d.sampleRate,dur:d.duration,name:f.name,peaks:p,norm:mx||1,v0:0,v1:1});
+    Object.assign(st,{mono:m,buf:d,sr:d.sampleRate,dur:d.duration,name:f.name,peaks:p,norm:mx||1,v0:0,v1:1,cache:{}});
     const s0=st.startAt!=null?Math.min(Math.max(0,st.startAt/st.dur),.9):.1;st.startAt=null;st.regions=[{s:s0,e:Math.min(1,s0+8/st.dur)}];st.sel=0;st.undo=null;$('undo').hidden=true;
     $('fname').textContent=f.name;
     const mi=Math.floor(st.dur/60),se=Math.round(st.dur%60);
@@ -407,6 +456,61 @@ $('file').addEventListener('change',async e=>{
   e.target.value='';
 });
 
+function plen(q){return st.bpm>0&&q.bars>0?q.bars*4*60/st.bpm:(q.e-q.s)*st.dur}
+function speedStretch(x,T){
+  const n=x.length,out=new Float32Array(T),r=(n-1)/Math.max(1,T-1);
+  for(let i=0;i<T;i++){const p=i*r,i0=Math.floor(p),f=p-i0;out[i]=x[i0]*(1-f)+(x[Math.min(n-1,i0+1)]||0)*f}
+  return out;
+}
+function wsola(x,T){
+  const n=x.length,out=new Float32Array(T),r=T/n,sr=st.sr;
+  if(Math.abs(r-1)<1e-4){out.set(x.subarray(0,Math.min(n,T)));return out}
+  const win=Math.max(512,Math.round(sr*.04)&~1),hop=win>>1,seek=Math.round(sr*.012);
+  const hann=new Float32Array(win);
+  for(let i=0;i<win;i++)hann[i]=.5-.5*Math.cos(2*Math.PI*i/win);
+  let prev=0;
+  for(let o=0;o<T;o+=hop){
+    let s=Math.round(o/r);
+    if(o>0){
+      const ref=prev+hop,lo=Math.max(0,s-seek),hi=Math.min(n-win,s+seek);
+      let bestS=s,bestC=-1e30;
+      for(let c=lo;c<=hi;c+=2){
+        let sum=0;
+        for(let k=0;k<hop;k+=4){const a=ref+k,b=c+k;if(a<n&&b<n)sum+=x[a]*x[b]}
+        if(sum>bestC){bestC=sum;bestS=c}
+      }
+      if(hi>=lo)s=bestS;
+    }
+    s=Math.min(Math.max(0,s),Math.max(0,n-1));
+    for(let i=0;i<win&&o+i<T&&s+i<n;i++)out[o+i]+=x[s+i]*((o===0&&i<hop)?1:hann[i]);
+    prev=s;
+  }
+  return out;
+}
+function partOf(q){
+  const N=st.mono.length,raw=st.mono.subarray(Math.floor(q.s*N),Math.ceil(q.e*N));
+  if(!(st.bpm>0&&q.bars>0))return raw;
+  const key=[q.s,q.e,q.bars,st.bpm,st.mode,st.sr].join('|');
+  if(st.cache[key])return st.cache[key];
+  if(Object.keys(st.cache).length>20)st.cache={};
+  const T=Math.max(1,Math.round(q.bars*4*60/st.bpm*st.sr));
+  const out=st.mode==='keep'?wsola(raw,T):speedStretch(raw,T);
+  st.cache[key]=out;
+  return out;
+}
+function joined(){
+  const parts=st.regions.map(partOf);
+  const gs=Math.round(st.gap/1000*st.sr),fl=Math.floor(.004*st.sr);
+  const tot=parts.reduce((a,p)=>a+p.length,0)+gs*(parts.length-1),j=new Float32Array(tot);let o=0;
+  parts.forEach((p,i)=>{
+    if(i>0)o+=gs;
+    j.set(p,o);
+    const f=Math.min(fl,p.length>>1);
+    for(let k=0;k<f;k++){const m=k/f;j[o+k]*=m;j[o+p.length-1-k]*=m}
+    o+=p.length;
+  });
+  return j;
+}
 function wav(p,rate){
   const n=p.length,b=new ArrayBuffer(44+n*2),v=new DataView(b);
   const w=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};
@@ -420,17 +524,7 @@ async function doExport(){
   if(!st.mono||busy)return;
   busy=true;pending=null;$('save').hidden=true;info();say('Rendering at '+st.q+' kHz …');
   try{
-    const N=st.mono.length;
-    const parts=st.regions.map(q=>st.mono.subarray(Math.floor(q.s*N),Math.ceil(q.e*N)));
-    const gs=Math.round(st.gap/1000*st.sr),fl=Math.floor(.004*st.sr);
-    const tot=parts.reduce((a,p)=>a+p.length,0)+gs*(parts.length-1),j=new Float32Array(tot);let o=0;
-    parts.forEach((p,i)=>{
-      if(i>0)o+=gs;
-      j.set(p,o);
-      const f=Math.min(fl,p.length>>1);
-      for(let k=0;k<f;k++){const m=k/f;j[o+k]*=m;j[o+p.length-1-k]*=m}
-      o+=p.length;
-    });
+    const j=joined(),tot=j.length;
     const b=ac().createBuffer(1,tot,st.sr);b.copyToChannel(j,0);
     const tr=st.q*1000,OC=window.OfflineAudioContext||window.webkitOfflineAudioContext;
     const off=new OC(1,Math.max(1,Math.ceil(tot*tr/st.sr)),tr),s=off.createBufferSource();
@@ -460,6 +554,22 @@ function setGap(v){
   info();drawRes();
 }
 document.querySelectorAll('[data-gap]').forEach(b=>b.addEventListener('click',()=>setGap(+b.dataset.gap)));
+function setMode(m){
+  st.mode=m;lsSet('lc-mode',m);
+  document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===m)));
+}
+document.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>setMode(b.dataset.mode)));
+$('bpm').addEventListener('input',()=>{
+  const v=parseFloat($('bpm').value.replace(',','.'));
+  st.bpm=v>=40&&v<=300?v:0;
+  if(st.bpm&&st.regions.some(q=>!(q.bars>0)))say('Regions without bars keep their original tempo.');
+  info();drawRes();
+});
+setMode(lsGet('lc-mode')==='keep'?'keep':'speed');
+$('grid-row').addEventListener('click',e=>{
+  const b=e.target.closest('[data-bars]');if(!b)return;
+  st.regions[Math.min(st.sel,st.regions.length-1)].bars=+b.dataset.bars;render();
+});
 $('undo').addEventListener('click',()=>{
   if(!st.undo)return;
   stopAll();st.regions=st.undo.regions;st.sel=st.undo.sel;st.undo=null;$('undo').hidden=true;
